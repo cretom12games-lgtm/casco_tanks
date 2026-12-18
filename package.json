@@ -1,0 +1,35 @@
+{
+  "name": "tanki-3d",
+  "version": "1.0.0",
+  "description": "Jogo 3D de tanques inspirado em Tanki Online, com três mapas, equipes 3x3, cinco torres e três modelos de carroceria.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.12.0",
+    "npm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "lucide-react": "^1.94.0",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.1.17",
+    "@types/node": "22.19.17",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "5.1.1",
+    "tailwindcss": "4.1.17",
+    "typescript": "5.9.3",
+    "vite": "7.3.7",
+    "vite-plugin-singlefile": "2.3.0"
+  }
+}

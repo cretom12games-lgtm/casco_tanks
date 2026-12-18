@@ -1,0 +1,41 @@
+# Dependências
+node_modules/
+
+# Build gerado pelo Vite
+dist/
+build/
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Variáveis de ambiente
+.env
+.env.*
+!.env.example
+
+# Cache e arquivos temporários
+.vite/
+*.tsbuildinfo
+.eslintcache
+*.local
+*.tmp
+*.swp
+*~
+
+# Sistema operacional
+.DS_Store
+Thumbs.db
+
+# Editores/IDEs
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.code-workspace
+
+# Arquivos gerados localmente
+*.zip
