@@ -16,6 +16,7 @@ O jogador dirige um tanque em arenas inclinadas e multinível, enfrenta equipes 
   - **Falcão**: leve, 35 km/h.
   - **Valquíria**: mediana, 25 km/h.
   - **Bastião**: pesada, 15 km/h.
+- **Carrocerias 3D em GLB** fornecidas via Google Drive, carregadas no jogo com pintura por equipe e modelos procedurais de reserva durante o carregamento.
 - **5 torres**: Smoky, Railgun, Gêmeo Rápido, Plasma e Trovão.
 - **5 pinturas** para personalizar o tanque.
 - **Painel de velocidade** com multiplicadores de velocidade máxima, aceleração e frenagem.
@@ -35,7 +36,7 @@ O jogador dirige um tanque em arenas inclinadas e multinível, enfrenta equipes 
 | Valquíria | Mediana | 25 km/h | Plasma |
 | Bastião | Pesada | 15 km/h | Trovão |
 
-As carrocerias também alteram tamanho visual, vida, dano, aceleração e raio de colisão. A ré utiliza o mesmo limite de velocidade da frente.
+As carrocerias GLB ficam em `src/assets/models/` e são carregadas em tempo de execução. Se algum arquivo não puder ser baixado, o jogo mantém a carroceria procedural de reserva. As carrocerias também alteram tamanho visual, vida, dano, aceleração e raio de colisão. A ré utiliza o mesmo limite de velocidade da frente.
 
 ## Mapas
 
@@ -189,6 +190,7 @@ Para ativar o deploy pelo GitHub Pages:
 │   └── workflows/          # CI e deploy do GitHub Pages
 ├── src/
 │   ├── assets/concepts/    # Imagens dos conceitos de tanques
+│   ├── assets/models/      # Carrocerias GLB leve, média e pesada
 │   ├── components/         # Painel de velocidade e galeria de conceitos
 │   ├── data/               # Dados da galeria de conceitos
 │   ├── game/               # Engine, mapas, física, texturas, áudio e modelos

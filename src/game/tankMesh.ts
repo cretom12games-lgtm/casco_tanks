@@ -1,6 +1,154 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import lightHullModelUrl from "../assets/models/carroceria-leve-sem-torreta.glb?url";
+import mediumHullModelUrl from "../assets/models/carroceria-media-sem-torreta.glb?url";
+import heavyHullModelUrl from "../assets/models/carroceria-pesada-sem-torreta.glb?url";
 import type { TextureLibrary } from "./textures";
 import { hullById, type HullId, type PaintConfig, type TurretType } from "./types";
+
+const HULL_MODEL_URLS: Record<HullId, string> = {
+  light: lightHullModelUrl,
+  medium: mediumHullModelUrl,
+  heavy: heavyHullModelUrl,
+};
+
+const hullModelCache = new Map<HullId, Promise<THREE.Group>>();
+const sharedHullGeometries = new WeakSet<THREE.BufferGeometry>();
+
+type HullPaintRole = "primary" | "secondary";
+
+function mergeHullMeshes(source: THREE.Group): THREE.Group {
+  source.updateMatrixWorld(true);
+  const geometriesByMaterial = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  let hasMaterialArrays = false;
+
+  source.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    if (Array.isArray(object.material)) {
+      hasMaterialArrays = true;
+      return;
+    }
+    const geometry = object.geometry.clone();
+    geometry.applyMatrix4(object.matrixWorld);
+    const geometries = geometriesByMaterial.get(object.material) ?? [];
+    geometries.push(geometry);
+    geometriesByMaterial.set(object.material, geometries);
+  });
+
+  if (hasMaterialArrays || geometriesByMaterial.size === 0) {
+    for (const geometries of geometriesByMaterial.values()) {
+      geometries.forEach((geometry) => geometry.dispose());
+    }
+    return source;
+  }
+
+  const mergedScene = new THREE.Group();
+  for (const [material, geometries] of geometriesByMaterial) {
+    const mergedGeometry = mergeGeometries(geometries, false);
+    geometries.forEach((geometry) => geometry.dispose());
+    if (!mergedGeometry) {
+      mergedScene.traverse((object) => {
+        if (object instanceof THREE.Mesh) object.geometry.dispose();
+      });
+      return source;
+    }
+    const mesh = new THREE.Mesh(mergedGeometry, material);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mergedScene.add(mesh);
+  }
+
+  return mergedScene;
+}
+interface HullPaintMaterial {
+  material: THREE.MeshStandardMaterial;
+  role: HullPaintRole;
+}
+
+function loadHullModel(hull: HullId): Promise<THREE.Group> {
+  let pending = hullModelCache.get(hull);
+  if (!pending) {
+    pending = new GLTFLoader().loadAsync(HULL_MODEL_URLS[hull]).then(({ scene }) => {
+      const hullScene = mergeHullMeshes(scene);
+      if (hullScene !== scene) {
+        scene.traverse((object) => {
+          if (object instanceof THREE.Mesh) object.geometry.dispose();
+        });
+      }
+      hullScene.traverse((object) => {
+        if (object instanceof THREE.Mesh) sharedHullGeometries.add(object.geometry);
+      });
+      return hullScene;
+    });
+    hullModelCache.set(hull, pending);
+  }
+  return pending;
+}
+
+function cloneHullModel(source: THREE.Group, paint: PaintConfig, hull: HullId) {
+  const model = source.clone(true);
+  const sourceBounds = new THREE.Box3().setFromObject(source);
+  const sourceSize = sourceBounds.getSize(new THREE.Vector3());
+  const targetSize: Record<HullId, THREE.Vector3> = {
+    light: new THREE.Vector3(2.3, 1.1, 3.35),
+    medium: new THREE.Vector3(2.7, 1.3, 3.8),
+    heavy: new THREE.Vector3(3.25, 1.5, 4.15),
+  };
+  const scale = targetSize[hull].divide(sourceSize);
+  const center = sourceBounds.getCenter(new THREE.Vector3());
+  model.scale.copy(scale);
+  model.position.set(-center.x * scale.x, -sourceBounds.min.y * scale.y, -center.z * scale.z);
+
+  const clonedMaterials = new Map<THREE.Material, THREE.Material>();
+  const paintMaterials: HullPaintMaterial[] = [];
+
+  model.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    object.userData.sharedHullGeometry = true;
+    object.castShadow = true;
+    object.receiveShadow = true;
+
+    const cloneMaterial = (sourceMaterial: THREE.Material) => {
+      let material = clonedMaterials.get(sourceMaterial);
+      if (!material) {
+        material = sourceMaterial.clone();
+        clonedMaterials.set(sourceMaterial, material);
+        if (material instanceof THREE.MeshStandardMaterial) {
+          // The source GLBs use olive-green material slots for the primary and
+          // secondary armor. Keep neutral metal/rubber details untouched.
+          const color = sourceMaterial instanceof THREE.MeshStandardMaterial
+            ? sourceMaterial.color
+            : new THREE.Color();
+          const role: HullPaintRole | null =
+            color.g > color.r * 1.12 && color.g > color.b * 1.12
+              ? color.g > 0.085
+                ? "primary"
+                : "secondary"
+              : null;
+          if (role) {
+            material.userData.hullPaintRole = role;
+            paintMaterials.push({ material, role });
+          }
+        }
+      }
+      return material;
+    };
+
+    object.material = Array.isArray(object.material)
+      ? object.material.map(cloneMaterial)
+      : cloneMaterial(object.material);
+  });
+
+  applyHullPaint(paintMaterials, paint);
+  return { model, paintMaterials };
+}
+
+function applyHullPaint(materials: HullPaintMaterial[], paint: PaintConfig) {
+  for (const { material, role } of materials) {
+    material.color.set(role === "primary" ? paint.primary : paint.secondary);
+  }
+}
 
 export interface TankVisual {
   root: THREE.Group;
@@ -600,7 +748,9 @@ export function createTankVisual(
 ): TankVisual {
   const root = new THREE.Group();
   const bodyPivot = new THREE.Group();
+  const hullPivot = new THREE.Group();
   root.add(bodyPivot);
+  bodyPivot.add(hullPivot);
 
   const m: Mats = {
     primary: new THREE.MeshStandardMaterial({
@@ -625,13 +775,34 @@ export function createTankVisual(
   const rightTrackTex = textures.createTankTrack();
   const leftTrackMat = new THREE.MeshStandardMaterial({ map: leftTrackTex, roughness: 0.92, metalness: 0.1 });
   const rightTrackMat = new THREE.MeshStandardMaterial({ map: rightTrackTex, roughness: 0.92, metalness: 0.1 });
-  bodyPivot.userData.trackMats = [leftTrackMat, rightTrackMat];
+  hullPivot.userData.trackMats = [leftTrackMat, rightTrackMat];
 
-  // Hull geometry per approved model (escala visual da classe aplicada ao chassi)
-  if (hull === "light") buildFalcaoHull(bodyPivot, m);
-  else if (hull === "heavy") buildBastiaoHull(bodyPivot, m, textures.barrier("hazard"));
-  else buildValquiriaHull(bodyPivot, m);
+  // Procedural hull is shown immediately while the matching GLB loads, and
+  // also remains as a fallback if a model cannot be fetched.
+  if (hull === "light") buildFalcaoHull(hullPivot, m);
+  else if (hull === "heavy") buildBastiaoHull(hullPivot, m, textures.barrier("hazard"));
+  else buildValquiriaHull(hullPivot, m);
   bodyPivot.scale.setScalar(hullById(hull).scale);
+
+  let disposed = false;
+  let currentPaint = paint;
+  let importedHullPaintMaterials: HullPaintMaterial[] = [];
+  void loadHullModel(hull)
+    .then((source) => {
+      if (disposed) return;
+      const { model, paintMaterials } = cloneHullModel(source, currentPaint, hull);
+      for (const fallbackPart of [...hullPivot.children]) {
+        fallbackPart.traverse((object) => {
+          if (object instanceof THREE.Mesh) object.geometry.dispose();
+        });
+      }
+      hullPivot.clear();
+      hullPivot.add(model);
+      importedHullPaintMaterials = paintMaterials;
+    })
+    .catch((error: unknown) => {
+      console.warn(`Não foi possível carregar a carroceria ${hull}; usando o modelo de reserva.`, error);
+    });
 
   // Flexible whip radio antenna
   const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.03, 1.25, 5), m.dark);
@@ -730,9 +901,11 @@ export function createTankVisual(
   }
 
   const setPaint = (p: PaintConfig) => {
+    currentPaint = p;
     m.primary.color.set(p.primary);
     m.secondary.color.set(p.secondary);
     m.accent.color.set(p.accent);
+    applyHullPaint(importedHullPaintMaterials, p);
   };
 
   const setHpRatio = (ratio: number, visible: boolean) => {
@@ -748,9 +921,10 @@ export function createTankVisual(
   };
 
   const dispose = () => {
+    disposed = true;
     root.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        obj.geometry.dispose();
+        if (!obj.userData.sharedHullGeometry) obj.geometry.dispose();
         if (Array.isArray(obj.material)) obj.material.forEach((mm) => mm.dispose());
         else obj.material.dispose();
       }
