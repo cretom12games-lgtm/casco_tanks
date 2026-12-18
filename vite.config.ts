@@ -10,7 +10,13 @@ const __dirname = path.dirname(__filename);
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Relative asset URLs keep the GLB hulls and other bundled assets working
+  // when the single-file build is hosted below a GitHub Pages project path.
+  base: "./",
   plugins: [react(), tailwindcss(), viteSingleFile()],
+  server: {
+    allowedHosts: [".e2b.app"],
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),
